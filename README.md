@@ -19,11 +19,27 @@ Open **DragonOS Tools** from the applications menu. A shortcut is also copied to
 python3 launcher.py
 ```
 
-The window starts at 700 × 450 pixels for the uConsole display and can be resized. Search with Ctrl+F. Choose a category or Favorites, select a tool, enter optional arguments, choose Terminal or direct GUI launch, then click Launch. For cgps, optional arguments can be `-s`. No GPS service or hardware settings are changed.
+The dark interface follows the original category-sidebar and tool-card preview. The window starts at 900 × 550 pixels and can be resized down to 680 × 440 for smaller desktop work areas. Search with Ctrl+F. Choose a category or Favorites, select a tool, enter optional arguments, choose Terminal or direct GUI launch, then click Launch. For cgps, optional arguments can be `-s`. No GPS service or hardware settings are changed.
 
 **Refresh** rescans without blocking the window. **Export** saves the inventory, packages, warnings, and provenance to JSON. **Add tool** registers a particular executable or Python script missed by discovery. Launch mode and favorites persist; arguments reset when the selection changes.
 
 The normal view shows recognized tools and desktop applications. Enable **Include utilities / dependencies / candidates** to inspect the broader inventory. APT's automatic/manual status is evidence about package-manager state, not proof of image origin. Unknown tools have conservative terminal defaults; change Terminal if a tool is graphical.
+
+### Interface preview
+
+![DragonOS Tools interface](docs/ui-preview.png)
+
+Screenshot of the actual interface using sample GPS entries for layout verification; the installed application discovers tools on your own device.
+
+### Update an existing installation
+
+From your cloned repository directory:
+
+```sh
+git pull --ff-only && python3 install.py
+```
+
+Close and reopen DragonOS Tools after installing. Favorites and launch preferences are retained.
 
 ## Discovery and limits
 
@@ -66,7 +82,7 @@ No exact DragonOS image build script/package manifest matching this device's ima
 
 ## Validation
 
-Automated tests cover desktop field codes, literal argument handling, terminal selection, privilege-wrapper rejection, compiled/Python discovery, scan limits, preference persistence and provenance labeling. A Windows Tk smoke check exercises worker-result delivery, tool rows, selection and the 700 × 450 layout with fixture data. Linux terminal integration, menu installation and real hardware applications still need an on-device check.
+Automated tests cover desktop field codes, literal argument handling, terminal selection, privilege-wrapper rejection, compiled/Python discovery, scan limits, preference persistence and provenance labeling. A Windows Tk interaction check exercises category filtering, search, card selection, saved favorites, and layout at 900 × 550 and 700 × 450 using fixture data. The rendered interface was also inspected. Linux terminal integration, menu installation and real hardware applications still need an on-device check.
 
 To run the included checks:
 

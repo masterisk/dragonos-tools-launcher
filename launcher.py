@@ -244,176 +244,281 @@ def terminal_run(argv):
 
 def gui(extra_roots=()):
     import tkinter as tk
-    from tkinter import ttk, messagebox, filedialog, simpledialog
+    from tkinter import messagebox, filedialog, simpledialog
+    bg, panel, line, fg, muted = '#1b1919', '#353333', '#494646', '#f5f4f4', '#bdb9bb'
+    accent = '#b9dfc7'
     root = tk.Tk()
     root.title('DragonOS Tools')
-    root.geometry('700x450')
-    root.minsize(580, 380)
-    root.columnconfigure(0, weight=1)
-    root.rowconfigure(2, weight=1)
+    root.configure(bg=bg)
+    root.geometry('900x550')
+    root.minsize(680, 440)
+    root.option_add('*Font', 'TkDefaultFont 10')
     state = read_json(CONFIG/'preferences.json', {})
     favorites = set(state.get('favorites', []))
     modes = state.get('modes', {})
-    data = {'tools': []}
+    data, selected_id, visible = {'tools': []}, None, []
     results = queue.Queue()
-    search, category, broad = tk.StringVar(), tk.StringVar(value='All tools'), tk.BooleanVar()
-    args, terminal, status = tk.StringVar(), tk.BooleanVar(value=True), tk.StringVar(value='Scanning...')
-    top = ttk.Frame(root, padding=6)
-    top.grid(row=0, column=0, sticky='ew')
-    top.columnconfigure(1, weight=1)
-    ttk.Label(top, text='Search').grid(row=0, column=0, padx=(0,6))
-    entry = ttk.Entry(top, textvariable=search)
-    entry.grid(row=0, column=1, sticky='ew')
-    cats = ttk.Combobox(top, textvariable=category, state='readonly', width=22)
-    cats.grid(row=0, column=2, padx=6)
-    bar = ttk.Frame(root, padding=(6,0))
-    bar.grid(row=1, column=0, sticky='ew')
-    ttk.Checkbutton(bar, text='Include utilities / dependencies / candidates', variable=broad).pack(side='left')
-    body = ttk.Panedwindow(root, orient='vertical')
-    body.grid(row=2, column=0, sticky='nsew', padx=6, pady=4)
-    listing = ttk.Frame(body)
-    listing.columnconfigure(0, weight=1)
-    listing.rowconfigure(0, weight=1)
-    tree = ttk.Treeview(listing, columns=('category','source'), show='tree headings', selectmode='browse', height=8)
-    tree.heading('#0', text='Tool')
-    tree.heading('category', text='Category')
-    tree.heading('source', text='Found through')
-    tree.column('#0', width=240)
-    tree.column('category', width=140)
-    tree.column('source', width=180)
-    tree.grid(row=0, column=0, sticky='nsew')
-    scroll = ttk.Scrollbar(listing, command=tree.yview)
-    scroll.grid(row=0, column=1, sticky='ns')
-    tree.configure(yscrollcommand=scroll.set)
-    body.add(listing, weight=3)
-    detail = tk.Text(body, height=5, wrap='word', font=('TkDefaultFont', 10))
-    body.add(detail, weight=1)
-    bottom = ttk.Frame(root, padding=6)
-    bottom.grid(row=3, column=0, sticky='ew')
-    bottom.columnconfigure(1, weight=1)
-    ttk.Label(bottom, text='Arguments').grid(row=0, column=0)
-    ttk.Entry(bottom, textvariable=args).grid(row=0, column=1, sticky='ew', padx=6)
-    ttk.Checkbutton(bottom, text='Terminal', variable=terminal).grid(row=0, column=2)
-    ttk.Label(root, textvariable=status, anchor='w').grid(row=4, column=0, sticky='ew', padx=6)
-    by_id = {}
+    search, category = tk.StringVar(), tk.StringVar(value='All tools')
+    broad, terminal = tk.BooleanVar(), tk.BooleanVar(value=True)
+    args, status = tk.StringVar(), tk.StringVar(value='Scanning installed tools…')
+    shell = tk.Frame(root, bg=panel, highlightbackground=line, highlightthickness=1)
+    shell.pack(fill='both', expand=True, padx=18, pady=16)
+    shell.columnconfigure(0, weight=1)
+    shell.rowconfigure(2, weight=1)
+    header = tk.Frame(shell, bg=panel)
+    header.grid(row=0, column=0, sticky='ew', padx=18, pady=(16, 10))
+    tk.Label(header, text='◉  DragonOS Tools', bg=panel, fg=fg,
+             font=('TkDefaultFont', 20, 'bold')).pack(side='left')
+    def button(parent, text, command, primary=False):
+        return tk.Button(parent, text=text, command=command, bg=accent if primary else panel,
+                         fg=bg if primary else fg, activebackground='#53665a' if primary else '#464343',
+                         activeforeground=fg, relief='flat', bd=0, padx=10, pady=5,
+                         cursor='hand2', highlightthickness=1, highlightbackground=line)
+    searchbox = tk.Frame(shell, bg=panel, highlightbackground=line, highlightthickness=1)
+    searchbox.grid(row=1, column=0, sticky='ew', padx=18, pady=(0,10))
+    tk.Label(searchbox, text='⌕', font=('TkDefaultFont', 18), bg=panel, fg=muted).pack(side='left', padx=(10,4))
+    entry = tk.Entry(searchbox, textvariable=search, bg=panel, fg=fg, insertbackground=fg,
+                     relief='flat', highlightthickness=0, font=('TkDefaultFont', 11))
+    entry.pack(side='left', fill='x', expand=True, padx=4, pady=10)
+    placeholder = tk.Label(entry, text='Search installed tools…', bg=panel, fg=muted, cursor='xterm')
+    placeholder.place(x=0,y=0)
+    placeholder.bind('<Button-1>', lambda e:entry.focus_set())
+    def placeholder_state(*unused):
+        if search.get() or root.focus_get() == entry:
+            placeholder.place_forget()
+        else:
+            placeholder.place(x=0,y=0)
+    entry.bind('<FocusIn>', placeholder_state)
+    entry.bind('<FocusOut>', placeholder_state)
+    body = tk.Frame(shell, bg=panel)
+    body.grid(row=2, column=0, sticky='nsew', padx=18)
+    body.columnconfigure(2, weight=1)
+    body.rowconfigure(0, weight=1)
+    sidebar = tk.Frame(body, bg=panel, width=150)
+    sidebar.grid(row=0,column=0,sticky='nsw',padx=(0,12))
+    tk.Label(sidebar, text='Categories', bg=panel, fg=fg, font=('TkDefaultFont', 10,'bold'), anchor='w').pack(fill='x', pady=(3,10))
+    categories = tk.Listbox(sidebar, bg=panel, fg=muted, selectbackground='#444a46',
+                            selectforeground=fg, relief='flat', bd=0, highlightthickness=0,
+                            activestyle='none', exportselection=False, width=18, font=('TkDefaultFont', 11),
+                            selectmode='browse')
+    categories.pack(fill='both', expand=True)
+    tk.Frame(body, bg=line, width=1).grid(row=0,column=1,sticky='ns',padx=(0,14))
+    listing = tk.Frame(body, bg=panel)
+    listing.grid(row=0,column=2,sticky='nsew')
+    listing.columnconfigure(0,weight=1)
+    listing.rowconfigure(0,weight=1)
+    cards = tk.Canvas(listing,bg=panel,highlightthickness=0,bd=0,takefocus=True)
+    cards.grid(row=0,column=0,sticky='nsew')
+    scroll = tk.Scrollbar(listing,orient='vertical',command=cards.yview,bg=panel,troughcolor=panel,
+                          activebackground=line,relief='flat',width=10)
+    scroll.grid(row=0,column=1,sticky='ns')
+    cards.configure(yscrollcommand=scroll.set)
+    footer = tk.Frame(shell,bg=panel)
+    footer.grid(row=3,column=0,sticky='ew',padx=18,pady=(10,6))
+    footer.columnconfigure(1,weight=1)
+    tk.Label(footer,text='Arguments',bg=panel,fg=muted).grid(row=0,column=0,sticky='w',padx=(0,10))
+    arg_entry = tk.Entry(footer,textvariable=args,bg='#2b2929',fg=fg,insertbackground=fg,
+                         relief='flat',highlightthickness=1,highlightbackground=line)
+    arg_entry.grid(row=0,column=1,sticky='ew',ipady=6)
+    tk.Checkbutton(footer,text='Terminal',variable=terminal,bg=panel,fg=muted,selectcolor=panel,
+                   activebackground=panel,activeforeground=fg).grid(row=0,column=2,padx=8)
+    toolsbar = tk.Frame(shell,bg=panel)
+    toolsbar.grid(row=4,column=0,sticky='ew',padx=18,pady=(0,8))
+    tk.Checkbutton(toolsbar,text='Include utilities / dependencies',variable=broad,bg=panel,fg=muted,
+                   selectcolor=panel,activebackground=panel,activeforeground=fg).pack(side='left')
+    tk.Label(shell,textvariable=status,bg=panel,fg=muted,anchor='w',font=('TkDefaultFont',9)).grid(
+        row=5,column=0,sticky='ew',padx=18,pady=(0,10))
+    by_id, category_names = {}, []
     def prefs():
         try:
-            save_json(CONFIG/'preferences.json', dict(favorites=sorted(favorites), modes=modes))
+            save_json(CONFIG/'preferences.json',dict(favorites=sorted(favorites),modes=modes))
         except OSError as e:
-            messagebox.showerror('Cannot save preferences', str(e))
+            messagebox.showerror('Cannot save preferences',str(e))
     def selected():
-        ids = tree.selection()
-        return by_id.get(ids[0]) if ids else None
-    def filter_tools(*unused):
-        old = tree.selection()
-        tree.delete(*tree.get_children())
-        query = search.get().casefold()
-        for t in data['tools']:
-            if not broad.get() and not t['recommended'] and t['id'] not in favorites:
-                continue
-            c = category.get()
-            if c == 'Favorites' and t['id'] not in favorites:
-                continue
-            if c not in ('All tools', 'Favorites') and t['category'] != c:
-                continue
-            if query not in ' '.join([t['name'], t['description'], t['category'], t['package'], *t['argv']]).casefold():
-                continue
-            tree.insert('', 'end', iid=t['id'], text=('★ ' if t['id'] in favorites else '') + t['name'], values=(t['category'],t['source']))
-        if old and tree.exists(old[0]):
-            tree.selection_set(old)
-        status.set(f'{len(tree.get_children())} shown / {len(data["tools"])} discovered · {len(data.get("warnings", []))} scan notices')
-    def show(*unused):
-        t = selected()
-        detail.configure(state='normal')
-        detail.delete('1.0','end')
-        if t:
-            detail.insert('end', f'{t["description"]}\n{shlex.join(t["argv"])}\nPackage: {t["package"] or "none"} · {t["apt_state"]}\nImage origin: {t["provenance"]}')
-            terminal.set(modes.get(t['id'], t['terminal']))
+        return by_id.get(selected_id)
+    def select(tool_id):
+        nonlocal selected_id
+        if tool_id is not None:
+            cards.focus_set()
+        if selected_id != tool_id:
+            selected_id = tool_id
+            t = selected()
             args.set('')
-        detail.configure(state='disabled')
+            terminal.set(modes.get(tool_id,t['terminal']) if t else True)
+        launch_button.configure(state='normal' if selected() else 'disabled')
+        paint()
+    def fit(text, pixels, font):
+        from tkinter import font as tkfont
+        measure = tkfont.Font(root=root,font=font)
+        if measure.measure(text) <= pixels:
+            return text
+        while text and measure.measure(text+'…') > pixels:
+            text = text[:-1]
+        return text+'…'
+    def rounded(x1,y1,x2,y2,r=11,**kwargs):
+        points = [x1+r,y1,x2-r,y1,x2,y1,x2,y1+r,x2,y2-r,x2,y2,x2-r,y2,
+                  x1+r,y2,x1,y2,x1,y2-r,x1,y1+r,x1,y1]
+        return cards.create_polygon(points,smooth=True,splinesteps=16,**kwargs)
+    def paint(*unused):
+        cards.delete('all')
+        width = max(180,cards.winfo_width()-4)
+        cards.configure(scrollregion=(0,0,width,max(1,len(visible)*108)))
+        if not visible:
+            cards.create_text(18,30,text='No matching tools' if data['tools'] else status.get(),
+                              anchor='nw',fill=muted,font=('TkDefaultFont',11))
+            return
+        # Draw only cards near the viewport, even for thousands of candidates.
+        first = max(0,int(cards.canvasy(0)//108)-1)
+        last = min(len(visible),int(cards.canvasy(cards.winfo_height())//108)+2)
+        for index in range(first,last):
+            t = visible[index]
+            y, tag = index*108, 'tool'+str(index)
+            rounded(1,y+1,width,y+99,fill='#393c3a' if t['id']==selected_id else panel,
+                    outline='#80978a' if t['id']==selected_id else line,width=1,tags=(tag,))
+            cards.create_text(16,y+22,text='›_' if t['terminal'] else '▣',anchor='w',fill=fg,
+                              font=('TkDefaultFont',12,'bold'),tags=(tag,))
+            cards.create_text(42,y+22,text=fit(t['name'],width-100,('TkDefaultFont',11,'bold')),
+                              anchor='w',fill=fg,font=('TkDefaultFont',11,'bold'),tags=(tag,))
+            cards.create_text(16,y+51,text=fit(t['description'],width-36,('TkDefaultFont',10)),
+                              anchor='w',fill=muted,font=('TkDefaultFont',10),tags=(tag,))
+            cards.create_text(16,y+75,text=fit(t['argv'][0],width-36,('TkDefaultFont',10)),
+                              anchor='w',fill=muted,font=('TkDefaultFont',10),tags=(tag,))
+            star = 'star'+str(index)
+            cards.create_text(width-23,y+22,text='★' if t['id'] in favorites else '☆',fill=accent if t['id'] in favorites else muted,
+                              font=('TkDefaultFont',19),tags=(star,))
+            cards.tag_bind(tag,'<Button-1>',lambda e,k=t['id']:select(k))
+            cards.tag_bind(star,'<Button-1>',lambda e,k=t['id']:favorite(k))
+    def filter_tools(*unused):
+        placeholder_state()
+        query,c = search.get().casefold(),category.get()
+        visible[:] = [t for t in data['tools']
+                      if (broad.get() or t['recommended'] or t['id'] in favorites)
+                      and (c!='Favorites' or t['id'] in favorites)
+                      and (c in ('All tools','Favorites') or t['category']==c)
+                      and query in ' '.join([t['name'],t['description'],t['category'],t['package'],*t['argv']]).casefold()]
+        if selected_id and all(t['id']!=selected_id for t in visible):
+            select(None)
+        cards.yview_moveto(0)
+        status.set(f'{len(visible)} tools · {len(data.get("warnings",[]))} scan notices · Select a tool to launch')
+        paint()
+    def favorite(tool_id):
+        favorites.symmetric_difference_update({tool_id})
+        prefs()
+        filter_tools()
     def launch():
         t = selected()
         if not t:
             return
         try:
-            cmd = launch_argv(t, args.get(), terminal.get())
+            cmd = launch_argv(t,args.get(),terminal.get())
             logdir = CONFIG/'logs'
-            logdir.mkdir(parents=True, exist_ok=True)
+            logdir.mkdir(parents=True,exist_ok=True)
             with (logdir/'launch.log').open('ab') as log:
-                subprocess.Popen(cmd, cwd=t['cwd'], stdout=log, stderr=log, start_new_session=True)
+                subprocess.Popen(cmd,cwd=t['cwd'],stdout=log,stderr=log,start_new_session=True)
             modes[t['id']] = terminal.get()
             prefs()
-            status.set('Started ' + t['name'] + ' · output: ' + str(logdir/'launch.log'))
-        except (OSError, ValueError) as e:
-            messagebox.showerror('Cannot launch tool', str(e))
-    def favorite():
+            status.set('Started '+t['name']+' · output: '+str(logdir/'launch.log'))
+        except (OSError,ValueError) as e:
+            messagebox.showerror('Cannot launch tool',str(e))
+    def details():
         t = selected()
         if t:
-            favorites.symmetric_difference_update({t['id']})
-            prefs()
-            filter_tools()
+            messagebox.showinfo(t['name'],f'{t["description"]}\n\n{shlex.join(t["argv"])}\n\nFound through: {t["source"]}\nPackage: {t["package"] or "none"}\nAPT: {t["apt_state"]}\nImage origin: {t["provenance"]}')
     def refresh():
         refresh_button.configure(state='disabled')
-        status.set('Scanning installed tools...')
+        status.set('Scanning installed tools…')
         def worker():
             try:
-                results.put(inventory(list(extra_roots) + state.get('extra_roots', [])))
+                results.put(inventory(list(extra_roots)+state.get('extra_roots',[])))
             except Exception as e:
                 results.put(e)
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=worker,daemon=True).start()
+    def category_select(*unused):
+        ids = categories.curselection()
+        if ids:
+            category.set(category_names[ids[0]])
     def poll():
-        nonlocal data, by_id
+        nonlocal data,by_id
         try:
             result = results.get_nowait()
             refresh_button.configure(state='normal')
-            if isinstance(result, Exception):
-                messagebox.showerror('Inventory failed', str(result))
+            if isinstance(result,Exception):
+                messagebox.showerror('Inventory failed',str(result))
                 status.set('Scan failed; try Refresh')
             else:
-                data = result
-                by_id = {t['id']:t for t in data['tools']}
-                cats['values'] = ['All tools','Favorites'] + sorted({t['category'] for t in data['tools']})
+                data,by_id = result,{t['id']:t for t in result['tools']}
+                standard = ['GPS / GNSS','SDR','Sub-GHz','LoRa','Networking','Digital voice','Diagnostics']
+                category_names[:] = ['All tools','Favorites']+standard+sorted({t['category'] for t in data['tools']}-set(standard))
+                categories.delete(0,'end')
+                for name in category_names:
+                    categories.insert('end',name)
+                categories.selection_set(category_names.index(category.get()) if category.get() in category_names else 0)
                 filter_tools()
         except queue.Empty:
             pass
-        root.after(100, poll)
+        root.after(100,poll)
     def export():
-        path = filedialog.asksaveasfilename(defaultextension='.json', initialfile='dragonos-inventory.json')
+        path = filedialog.asksaveasfilename(defaultextension='.json',initialfile='dragonos-inventory.json')
         if path:
             try:
-                save_json(Path(path), data)
+                save_json(Path(path),data)
                 status.set('Inventory exported')
             except OSError as e:
-                messagebox.showerror('Export failed', str(e))
+                messagebox.showerror('Export failed',str(e))
     def add_tool():
-        path = filedialog.askopenfilename(title='Choose an executable or Python script', initialdir='/usr/src')
+        path = filedialog.askopenfilename(title='Choose an executable or Python script',initialdir='/usr/src')
         if not path:
             return
-        name = simpledialog.askstring('Tool name', 'Display name:', initialvalue=Path(path).name)
-        if not name:
-            return
-        custom = read_json(CONFIG/'custom.json', [])
-        custom.append(dict(path=path, name=name, description='User-added tool', terminal=True))
-        try:
-            save_json(CONFIG/'custom.json', custom)
-            refresh()
-        except OSError as e:
-            messagebox.showerror('Cannot add tool', str(e))
-    refresh_button = ttk.Button(bar, text='Refresh', command=refresh)
+        name = simpledialog.askstring('Tool name','Display name:',initialvalue=Path(path).name)
+        if name:
+            custom = read_json(CONFIG/'custom.json',[])
+            custom.append(dict(path=path,name=name,description='User-added tool',terminal=True))
+            try:
+                save_json(CONFIG/'custom.json',custom)
+                refresh()
+            except OSError as e:
+                messagebox.showerror('Cannot add tool',str(e))
+    launch_button = button(footer,'Launch',launch,True)
+    launch_button.grid(row=0,column=3,padx=(0,0))
+    launch_button.configure(state='disabled')
+    button(toolsbar,'Details',details).pack(side='right',padx=(6,0))
+    button(toolsbar,'Export',export).pack(side='right',padx=(6,0))
+    button(toolsbar,'Add tool',add_tool).pack(side='right',padx=(6,0))
+    refresh_button = button(header,'Refresh',refresh)
     refresh_button.pack(side='right')
-    ttk.Button(bar, text='Export', command=export).pack(side='right')
-    ttk.Button(bar, text='Add tool', command=add_tool).pack(side='right')
-    ttk.Button(bottom, text='Favorite ★', command=favorite).grid(row=1,column=0,pady=(5,0))
-    ttk.Button(bottom, text='Launch', command=launch).grid(row=1,column=2,pady=(5,0))
-    ttk.Label(bottom, text='Arguments use quotes; shell operators are literal.').grid(row=1,column=1)
-    for v in (search, category, broad):
-        v.trace_add('write', filter_tools)
-    tree.bind('<<TreeviewSelect>>', show)
-    root.bind('<Control-f>', lambda e:entry.focus_set())
+    categories.bind('<<ListboxSelect>>',category_select)
+    for v in (search,category,broad):
+        v.trace_add('write',filter_tools)
+    cards.bind('<Configure>',paint)
+    # Repaint after scrolling because cards outside the viewport are virtualized.
+    def scroll_to(*values):
+        cards.yview(*values)
+        paint()
+    scroll.configure(command=scroll_to)
+    def wheel(event):
+        step = (-1 if event.delta>0 else 1) if event.delta else (-1 if event.num==4 else 1)
+        cards.yview_scroll(step*3,'units')
+        paint()
+        return 'break'
+    for event in ('<MouseWheel>','<Button-4>','<Button-5>'):
+        cards.bind(event,wheel)
+    def move(delta):
+        if not visible:
+            return 'break'
+        ids = [t['id'] for t in visible]
+        i = max(0,min(len(ids)-1,(ids.index(selected_id) if selected_id in ids else -1)+delta))
+        select(ids[i])
+        cards.yview_moveto(i*108/max(1,len(ids)*108))
+        paint()
+        return 'break'
+    cards.bind('<Down>',lambda e:move(1))
+    cards.bind('<Up>',lambda e:move(-1))
+    cards.bind('<Return>',lambda e:launch())
+    root.bind('<Control-f>',lambda e:entry.focus_set())
     refresh()
     poll()
-    entry.focus_set()
     root.mainloop()
+
 
 def main():
     if len(sys.argv)>1 and sys.argv[1] == '--terminal-run':
