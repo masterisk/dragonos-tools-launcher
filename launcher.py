@@ -57,6 +57,37 @@ def save_json(path, data):
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding='utf-8')
     tmp.replace(path)
 
+def catalog_roots(extra_roots):
+    return sorted({str(Path(p).expanduser().absolute()) for p in extra_roots})
+
+def load_catalog(extra_roots=()):
+    """Read the last inventory without probing packages, directories or programs."""
+    cached = read_json(CONFIG/'catalog.json', None)
+    if not isinstance(cached, dict) or cached.get('version') != 1:
+        return None
+    if cached.get('roots') != catalog_roots(extra_roots):
+        return None
+    data = cached.get('inventory')
+    if not isinstance(data, dict) or not isinstance(data.get('tools'), list):
+        return None
+    if not isinstance(data.get('warnings'), list) or not isinstance(data.get('packages'), dict):
+        return None
+    required = ('id','name','category','description','cwd','source','package','apt_state','provenance')
+    ids = set()
+    for tool in data['tools']:
+        if not isinstance(tool, dict) or any(not isinstance(tool.get(k), str) for k in required):
+            return None
+        if tool['id'] in ids or not isinstance(tool.get('terminal'), bool) or not isinstance(tool.get('recommended'), bool):
+            return None
+        ids.add(tool['id'])
+        argv = tool.get('argv')
+        if not isinstance(argv, list) or not argv or any(not isinstance(a, str) for a in argv):
+            return None
+    return data
+
+def save_catalog(data, extra_roots=()):
+    save_json(CONFIG/'catalog.json', dict(version=1, roots=catalog_roots(extra_roots), inventory=data))
+
 def capture(argv, warnings):
     try:
         p = subprocess.run(argv, text=True, capture_output=True, timeout=30)
@@ -254,6 +285,7 @@ def gui(extra_roots=()):
     root.minsize(680, 440)
     root.option_add('*Font', 'TkDefaultFont 10')
     state = read_json(CONFIG/'preferences.json', {})
+    scan_roots = list(extra_roots)+state.get('extra_roots',[])
     favorites = set(state.get('favorites', []))
     modes = state.get('modes', {})
     data, selected_id, visible = {'tools': []}, None, []
@@ -429,7 +461,12 @@ def gui(extra_roots=()):
         status.set('Scanning installed tools…')
         def worker():
             try:
-                results.put(inventory(list(extra_roots)+state.get('extra_roots',[])))
+                result = inventory(scan_roots)
+                try:
+                    save_catalog(result, scan_roots)
+                except OSError as e:
+                    result['warnings'].append('Could not save catalog for next startup: '+str(e))
+                results.put(result)
             except Exception as e:
                 results.put(e)
         threading.Thread(target=worker,daemon=True).start()
@@ -438,7 +475,6 @@ def gui(extra_roots=()):
         if ids:
             category.set(category_names[ids[0]])
     def poll():
-        nonlocal data,by_id
         try:
             result = results.get_nowait()
             refresh_button.configure(state='normal')
@@ -446,17 +482,20 @@ def gui(extra_roots=()):
                 messagebox.showerror('Inventory failed',str(result))
                 status.set('Scan failed; try Refresh')
             else:
-                data,by_id = result,{t['id']:t for t in result['tools']}
-                standard = ['GPS / GNSS','SDR','Sub-GHz','LoRa','Networking','Digital voice','Diagnostics']
-                category_names[:] = ['All tools','Favorites']+standard+sorted({t['category'] for t in data['tools']}-set(standard))
-                categories.delete(0,'end')
-                for name in category_names:
-                    categories.insert('end',name)
-                categories.selection_set(category_names.index(category.get()) if category.get() in category_names else 0)
-                filter_tools()
+                show_catalog(result)
         except queue.Empty:
             pass
         root.after(100,poll)
+    def show_catalog(result):
+        nonlocal data,by_id
+        data,by_id = result,{t['id']:t for t in result['tools']}
+        standard = ['GPS / GNSS','SDR','Sub-GHz','LoRa','Networking','Digital voice','Diagnostics']
+        category_names[:] = ['All tools','Favorites']+standard+sorted({t['category'] for t in data['tools']}-set(standard))
+        categories.delete(0,'end')
+        for name in category_names:
+            categories.insert('end',name)
+        categories.selection_set(category_names.index(category.get()) if category.get() in category_names else 0)
+        filter_tools()
     def export():
         path = filedialog.asksaveasfilename(defaultextension='.json',initialfile='dragonos-inventory.json')
         if path:
@@ -515,7 +554,12 @@ def gui(extra_roots=()):
     cards.bind('<Up>',lambda e:move(-1))
     cards.bind('<Return>',lambda e:launch())
     root.bind('<Control-f>',lambda e:entry.focus_set())
-    refresh()
+    cached = load_catalog(scan_roots)
+    if cached is None:
+        refresh()
+    else:
+        show_catalog(cached)
+        status.set(f'{len(visible)} tools · Saved catalog · Refresh to check installed apps')
     poll()
     root.mainloop()
 

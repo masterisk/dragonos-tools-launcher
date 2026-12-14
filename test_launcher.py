@@ -6,6 +6,22 @@ from unittest.mock import patch
 import launcher as app
 
 class LauncherTests(unittest.TestCase):
+    def test_catalog_cache_round_trip_and_roots(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, 'CONFIG', Path(tmp)):
+            self.assertIsNone(app.load_catalog())
+            data = dict(tools=[], packages={}, warnings=[], created='test')
+            app.save_catalog(data, ['/opt/radio'])
+            self.assertEqual(app.load_catalog(['/opt/radio']), data)
+            self.assertIsNone(app.load_catalog(['/opt/different']))
+
+    def test_invalid_catalog_triggers_fresh_scan(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, 'CONFIG', Path(tmp)):
+            path = Path(tmp)/'catalog.json'
+            for invalid in ('{bad', '[]', '{"version": 999}',
+                            '{"version": 1, "roots": [], "inventory": {"tools": [{}], "packages": {}, "warnings": []}}'):
+                path.write_text(invalid)
+                self.assertIsNone(app.load_catalog())
+
     def test_desktop_codes_and_literal_percent(self):
         self.assertEqual(app.desktop_argv('tool --title %c %i %U --percent=50%%', 'A B', 'radio', '/x'),
                          ['tool','--title','A B','--icon','radio','--percent=50%'])

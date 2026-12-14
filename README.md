@@ -21,7 +21,7 @@ python3 launcher.py
 
 The dark interface follows the original category-sidebar and tool-card preview. The window starts at 900 × 550 pixels and can be resized down to 680 × 440 for smaller desktop work areas. Search with Ctrl+F. Choose a category or Favorites, select a tool, enter optional arguments, choose Terminal or direct GUI launch, then click Launch. For cgps, optional arguments can be `-s`. No GPS service or hardware settings are changed.
 
-**Refresh** rescans without blocking the window. **Export** saves the inventory, packages, warnings, and provenance to JSON. **Add tool** registers a particular executable or Python script missed by discovery. Launch mode and favorites persist; arguments reset when the selection changes.
+After the first scan, startup loads the saved catalog without scanning packages or directories again. Click **Refresh** after installing, removing, or moving tools; it rescans without blocking the window and saves the updated catalog. The first launch after this update needs one scan to create the cache. A missing, unreadable, or incompatible cache is rebuilt automatically. **Export** saves the inventory, packages, warnings, and provenance to JSON. **Add tool** registers a particular executable or Python script missed by discovery. Launch mode and favorites persist; arguments reset when the selection changes.
 
 The normal view shows recognized tools and desktop applications. Enable **Include utilities / dependencies / candidates** to inspect the broader inventory. APT's automatic/manual status is evidence about package-manager state, not proof of image origin. Unknown tools have conservative terminal defaults; change Terminal if a tool is graphical.
 
@@ -82,7 +82,7 @@ No exact DragonOS image build script/package manifest matching this device's ima
 
 ## Validation
 
-Automated tests cover desktop field codes, literal argument handling, terminal selection, privilege-wrapper rejection, compiled/Python discovery, scan limits, preference persistence and provenance labeling. A Windows Tk interaction check exercises category filtering, search, card selection, saved favorites, and layout at 900 × 550 and 700 × 450 using fixture data. The rendered interface was also inspected. Linux terminal integration, menu installation and real hardware applications still need an on-device check.
+Automated tests cover saved-catalog loading, changed scan roots, invalid-cache recovery, desktop field codes, literal argument handling, terminal selection, privilege-wrapper rejection, compiled/Python discovery, scan limits, preference persistence and provenance labeling. A Windows Tk interaction check exercises category filtering, search, card selection, saved favorites, and layout at 900 × 550 and 700 × 450 using fixture data. Startup checks also verified that the first run saves a catalog, the next run displays cards without calling the inventory scanner, and Refresh still invokes a scan. The rendered interface was also inspected. Linux terminal integration, menu installation and real hardware applications still need an on-device check.
 
 To run the included checks:
 
